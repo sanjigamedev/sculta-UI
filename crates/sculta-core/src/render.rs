@@ -30,6 +30,7 @@ thread_local! {
     };
 }
 
+#[derive(Default)]
 struct Framebuffer {
     w: usize,
     h: usize,
@@ -1304,18 +1305,15 @@ fn render_framebuffer(
         ei = ej;
     }
 
-    // Reusable per-view projected vertex buffer (each vertex projected ONCE per view)
-    let mut proj_verts: Vec<[f32; 3]> = vec![[0.0; 3]; mesh.verts.len()];
-
-    RENDER_POOL.with(|pool| {
-        let mut fb = pool.borrow_mut();
+    let reset = |fb: &mut Framebuffer| {
         fb.reset(width, height);
         fb.alpha.clear();
         if options.transparent {
             fb.alpha.resize(width * height, 0);
         }
-
-        for (label, cam, vp) in views {
+    };
+    let draw_view = |fb: &mut Framebuffer, (label, cam, vp): &ViewSpec<'_>| {
+            let mut proj_verts: Vec<[f32; 3]> = vec![[0.0; 3]; mesh.verts.len()];
             let ssao_vp = if let Some(frame) = frame {
                 for (dst, &p) in proj_verts.iter_mut().zip(&mesh.verts) {
                     let [x, y, d] = frame.project(p);
@@ -1427,7 +1425,7 @@ fn render_framebuffer(
             }
 
             if options.transparent {
-                let Framebuffer { alpha, zbuf, .. } = &mut *fb;
+                let Framebuffer { alpha, zbuf, .. } = fb;
                 for y in vp.1 as usize..vp.3 as usize {
                     let row = y * width + vp.0 as usize..y * width + vp.2 as usize;
                     for (a, &z) in alpha[row.clone()].iter_mut().zip(&zbuf[row]) {
@@ -1445,7 +1443,7 @@ fn render_framebuffer(
             }
 
             // Fast branchless 3x3 depth-discontinuity silhouette & screen-space cavity AO pass
-            apply_ssao_and_silhouettes(&mut fb, ssao_vp);
+            apply_ssao_and_silhouettes(fb, ssao_vp);
 
             // Back-to-front alpha-blended translucent pass (tested against opaque zbuf)
             if !translucent_indices.is_empty() {
@@ -1479,6 +1477,33 @@ fn render_framebuffer(
 
             if !options.hide_labels {
                 fb.draw_label(vp.0 + 8, vp.1 + 8, label);
+            }
+    };
+
+    RENDER_POOL.with(|pool| {
+        let mut fb = pool.borrow_mut();
+        reset(&mut fb);
+        // Views do not overlap, so on a large mesh each is drawn in its own buffer on its own thread.
+        if views.len() > 1 && tris.len() > 4_000 {
+            let panels = crate::par::par_map(views, true, |view| {
+                let mut panel = Framebuffer::default();
+                reset(&mut panel);
+                draw_view(&mut panel, view);
+                panel
+            });
+            for (panel, (_, _, vp)) in panels.iter().zip(views) {
+                for y in vp.1 as usize..vp.3 as usize {
+                    let row = y * width + vp.0 as usize..y * width + vp.2 as usize;
+                    let rgb = row.start * 3..row.end * 3;
+                    fb.rgb[rgb.clone()].copy_from_slice(&panel.rgb[rgb]);
+                    if options.transparent {
+                        fb.alpha[row.clone()].copy_from_slice(&panel.alpha[row]);
+                    }
+                }
+            }
+        } else {
+            for view in views {
+                draw_view(&mut fb, view);
             }
         }
 

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>New model - Sculta</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main id="page">
+  <form id="form" novalidate>
+    <h1>Describe your model</h1>
+    <p class="quiet">Pick an answer, write your own, or do both. Skip any question to use the recommended answer.</p>
+    <div class="sheet">
+      <fieldset id="types"><legend>What are you making?</legend><div class="options"></div></fieldset>
+      <fieldset>
+        <legend><label for="name">File name</label></legend>
+        <small id="name-hint">Lowercase English letters, numbers and underscores. Example: field_radio</small>
+        <input type="text" id="name" autocomplete="off" spellcheck="false" maxlength="60" aria-describedby="name-hint">
+      </fieldset>
+      <fieldset>
+        <legend>Reference images</legend>
+        <small>Optional. Up to 8 PNG, JPG or WebP images.</small>
+        <label id="drop"><input id="images" type="file" accept="image/png,image/jpeg,image/webp" multiple>Choose images or drop them here</label>
+        <div id="pictures"></div>
+      </fieldset>
+    </div>
+    <div id="questions"></div>
+  </form>
+  <aside><div>
+    <p id="count"></p>
+    <progress id="progress" aria-labelledby="count"></progress>
+    <ol id="jump" aria-label="Your answers"></ol>
+    <p id="error" role="alert"></p>
+    <button class="send" id="send" type="button">Send answers</button>
+    <button id="clear" type="button">Clear form</button>
+  </div></aside>
+</main>
+<div id="sent" role="status" hidden>
+  <h1>Answers sent</h1>
+  <p>Claude Code is starting on the model in your terminal. You don't need to type anything, and you can close this tab.</p>
+  <p class="quiet">The preview opens in a new tab when the model is ready.</p>
+</div>
+<script src="/form.js" type="module"></script>
+</body>
+</html>

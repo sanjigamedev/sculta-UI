@@ -4,10 +4,11 @@
  */
 
 import { readFileSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
-import { extname } from "node:path";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, extname } from "node:path";
 import { loadSculta } from "../lib/index.mjs";
 import { writeBlendFromGlbBytes } from "./blend-bridge.mjs";
+import { OUTPUT_DIR, outputPath } from "./output-path.mjs";
 
 const VERSION = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf-8")
@@ -35,6 +36,7 @@ function printHelp() {
       `  --scene               Export/render/draw ALL named parts together\n` +
       `                        (default without --scene exports ONLY the last-modified part)\n` +
       `  --out, -o FILE        Write a mesh or PNG. Repeat or separate paths with commas for eval and lint.\n` +
+      `                        Bare file names go to ./output/. Use ./FILE or a folder to write elsewhere.\n` +
       `  --render PNG          Render studio preview PNG (combine with --scene for full assembly)\n` +
       `  --view VIEW           Preview angle: quad|front|back|right|left|top|iso (default: quad)\n` +
       `  --size PX             Preview PNG size in pixels (default: 512)\n` +
@@ -249,6 +251,9 @@ async function main() {
   };
   if (renderPath) requireExt(cmd === "render" ? "--out" : "--render", renderPath, "png");
   if (drawPath) requireExt(cmd === "draw" ? "--out" : "--draw", drawPath, "svg");
+  outPaths.forEach((path, i) => (outPaths[i] = outputPath(path)));
+  renderPath &&= outputPath(renderPath);
+  drawPath &&= outputPath(drawPath);
 
   let session;
   try {
@@ -269,9 +274,9 @@ async function main() {
     const obs = session.eval(src, { dialect, strict });
 
     // Ask the engine for its format-specific diagnostic before opening any file.
-    // This preserves JSON errors and conversion hints (e.g. FBX via GLB).
+    // This preserves JSON errors and format suggestions.
     if (outPaths.length > 1) {
-      const supported = new Set(["glb", "obj", "stl", "3mf", "step", "stp", "svg", "png", "blend"]);
+      const supported = new Set(["glb", "fbx", "obj", "stl", "3mf", "step", "stp", "svg", "png", "blend"]);
       for (const path of outPaths) {
         const ext = extname(path).slice(1).toLowerCase();
         if (supported.has(ext)) continue;
@@ -304,6 +309,9 @@ async function main() {
     }
 
     if (renderPath) outPaths.push(renderPath);
+    if ([...outPaths, drawPath].some((path) => path && dirname(path) === OUTPUT_DIR)) {
+      await mkdir(OUTPUT_DIR, { recursive: true });
+    }
     let pngBytes;
     for (const outPath of outPaths) {
       const ext = extname(outPath).replace(/^\./, "").toLowerCase();

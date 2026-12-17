@@ -64,8 +64,8 @@ jobs:
           printf 'flange = box(4,2,0.4) | cut(cyl(0.5,1))\n' > smoke.sculta
           "$OUT/sculta$ext" eval --strict --out smoke.glb --render smoke.png smoke.sculta | tee smoke.txt
           grep -q "WT=ok" smoke.txt
-          test -s smoke.glb
-          test -s smoke.png
+          test -s output/smoke.glb
+          test -s output/smoke.png
           # MCP server answers initialize + tools/list over stdio.
           printf '%s\n%s\n' \
             '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' \

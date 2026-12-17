@@ -22,7 +22,7 @@ const paths = host<string, Action, string>({
     ], env);
     if (!ok) return "relative export or reload failed";
     for (const folder of [dir, first, second, sub]) {
-      if (existsSync(join(folder, "p.glb")) !== (folder === (inside ? sub : first))) return "wrong output folder";
+      if (existsSync(join(folder, "output", "p.glb")) !== (folder === (inside ? sub : first))) return "wrong output folder";
       if (existsSync(join(folder, "log.jsonl")) !== (folder === cwd)) return "wrong log folder";
     }
     return "ok";

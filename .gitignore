@@ -1,5 +1,11 @@
 # Rust build artifacts
 /target
+
+# Default folder for exports
+/output/
+
+# Answers and reference pictures of `sculta brief`
+/briefs/
 **/*.rs.bk
 *.ar_bak
 *.bak
@@ -26,3 +32,36 @@ notes/
 
 # Local experimental workspace (independent Cargo workspace & git repo)
 caulker/
+
+# Personal Claude Code settings (the shared .claude/skills and .mcp.json stay tracked)
+.claude/settings.local.json
+.claude/worktrees/
+CLAUDE.local.md
+
+# Windows and editor files
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+
+# Python environments and test caches
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Logs, MCP session journals and profiler output
+*.log
+/*.jsonl
+*.pdb
+*.profraw
+flamegraph.svg
+
+# Blender backups and Unity's extracted FBX textures
+*.blend[0-9]
+*.fbm/
+
+# Private keys
+*.pem
+*.key

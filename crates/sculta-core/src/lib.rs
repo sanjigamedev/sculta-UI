@@ -7,7 +7,7 @@
 //! - Catmull-Clark subdivision, polyhedral bevel, extrude, inset, revolve, sweep, shell, solidify, deformers
 //! - Copy-on-write (Arc) transactional snapshots/rollback and automatic topological invariants
 //! - Compact (~100-token) spatial/topological observation & delta channel
-//! - Native binary GLB (glTF 2.0 Y-up), analytic B-Rep STEP AP214, 3MF, OBJ, and binary STL export
+//! - Native binary GLB (glTF 2.0 Y-up), binary FBX 7.4 for Unity, analytic B-Rep STEP AP214, 3MF, OBJ, and binary STL export
 //! - A scene-level model length unit (default metre) that unit-aware exporters (3MF, STEP, GLB) honour
 
 pub mod analytic;
@@ -18,6 +18,7 @@ mod cdt;
 pub mod curves;
 pub mod deform;
 pub mod export;
+pub mod export_fbx;
 pub mod export_opts;
 pub mod features;
 pub mod fs_roots;
@@ -27,6 +28,7 @@ pub mod invariants;
 pub mod math;
 pub mod mesh;
 pub mod ops;
+pub mod par;
 pub mod primitives;
 pub mod remesh;
 pub mod render;

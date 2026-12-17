@@ -31,8 +31,8 @@ const command = host<string, Action, boolean>({
     const args = [...(op === "scene" ? ["--scene"] : []), "--size", "192", "--view", "top"];
     const r = run(...args, "--out", "direct.png", "--render", "reference.png");
     if (r.status !== 0) return false;
-    const png = readFileSync(join(cwd, "direct.png"));
-    return png.readUInt32BE(16) === 192 && png.equals(readFileSync(join(cwd, "reference.png")));
+    const png = readFileSync(join(cwd, "output", "direct.png"));
+    return png.readUInt32BE(16) === 192 && png.equals(readFileSync(join(cwd, "output", "reference.png")));
   },
   close: cwd => rmSync(cwd, { recursive: true, force: true }),
 });

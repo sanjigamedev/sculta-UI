@@ -1,5 +1,7 @@
 //! sculta: Unix-composable headless 3D modeling CLI for AI agents.
 
+use sculta_core::fs_roots::{output_path, OUTPUT_DIR};
+use sculta_core::par::par_map;
 use sculta_core::{LintOptions, LintProfile, MeshInvariants, Scene, Unit};
 use sculta_lang::{
     eval_script_typed, spec_topic, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF,
@@ -8,7 +10,10 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process;
 
+mod brief;
 mod camera;
+mod view;
+mod web;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -40,6 +45,8 @@ fn command_usage(cmd: &str) -> Option<String> {
             "{SCRIPT_OPTIONS} (--out|-o|--draw) SVG [--render PNG] {PREVIEW_OPTIONS} [file|-]"
         ),
         "inspect" => "[--unit|-u m|cm|mm|um|in|ft] [--yup|--no-yup] [--json] <file.(glb|obj|stl)>".into(),
+        "brief" => "[name] [--about TEXT] [--type character|weapon|item] [--port|-p PORT] [--no-open]".into(),
+        "view" => "[folder|file] [--port|-p PORT] [--no-open]".into(),
         "spec" => "[--dialect|-d pipe|compact] [--topic|-t TOPIC | TOPIC] [--gbnf]".into(),
         "version" => return Some("sculta version | sculta --version | sculta -V".into()),
         _ => return None,
@@ -50,7 +57,7 @@ fn command_usage(cmd: &str) -> Option<String> {
 fn print_help() {
     let general_gap = LintOptions::for_profile(LintProfile::General).grazing_ratio;
     let mechanical_gap = LintOptions::for_profile(LintProfile::Mechanical).grazing_ratio;
-    let usage = ["eval", "lint", "render", "draw", "inspect", "spec", "version"]
+    let usage = ["eval", "lint", "render", "draw", "view", "brief", "inspect", "spec", "version"]
         .iter()
         .filter_map(|cmd| command_usage(cmd))
         .collect::<Vec<_>>()
@@ -62,6 +69,7 @@ fn print_help() {
            --scene               Export/render/draw ALL named parts together\n\
                                  (default without --scene exports ONLY the last-modified part)\n\
            --out, -o FILE        Write a mesh or PNG. Repeat or separate paths with commas for eval and lint.\n\
+                                 Bare file names go to ./output/. Use ./FILE or a folder to write elsewhere.\n\
            --render PNG          Render studio preview PNG (combine with --scene for full assembly)\n\
            --view VIEW           Preview angle: quad|front|back|right|left|top|iso (default: quad)\n\
            --size PX             Preview PNG size in pixels (default: 512)\n\
@@ -80,6 +88,8 @@ fn print_help() {
          \n\
          EXAMPLES:\n\
            sculta eval --scene --out scene.glb --render preview.png scene.sculta\n\
+           sculta view                    # show ./output in a local 3D web viewer\n\
+           sculta brief field_radio       # ask 25 questions in the browser and print the answers\n\
            sculta spec --topic deform     # also: curves, uv, remesh, scene\n\
          \n\
          EXIT CODES:\n\
@@ -208,6 +218,24 @@ fn main() {
                 });
             }
             return;
+        }
+        "view" | "brief" => {
+            let done = if cmd == "view" {
+                view::Options::parse(&args[1..]).map(|options| view::run(&options))
+            } else {
+                brief::Options::parse(&args[1..]).map(|options| brief::run(&options))
+            };
+            match done {
+                Ok(Ok(())) => return,
+                Ok(Err(e)) => {
+                    eprintln!("ERR: {e}");
+                    process::exit(1);
+                }
+                Err(e) => {
+                    eprintln!("ERR: {e}");
+                    process::exit(2);
+                }
+            }
         }
         "inspect" => {
             let mut unit = Unit::default();
@@ -584,6 +612,10 @@ fn main() {
         require_extension(if is_draw_cmd { "--out" } else { "--draw" }, svg, "svg");
     }
 
+    for path in out_paths.iter_mut().chain(&mut render_path).chain(&mut draw_path) {
+        *path = output_path(&path.to_string_lossy()).into();
+    }
+
     let fail_io = |msg: String| -> ! {
         if as_json {
             write_stdout_line(&serde_json::json!({ "ok": false, "error": msg }).to_string());
@@ -661,8 +693,26 @@ fn main() {
                     }
                 }
             }
-            for out in out_paths.iter().chain(render_path.iter()) {
-                if out.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) {
+            let mut outputs: Vec<(&PathBuf, bool)> = Vec::new();
+            for (out, draw) in out_paths.iter().chain(&render_path).map(|p| (p, false)).chain(draw_path.iter().map(|p| (p, true))) {
+                // Two outputs to one file: the later one wins, as if they were written in turn.
+                outputs.retain(|(earlier, _)| *earlier != out);
+                outputs.push((out, draw));
+            }
+            if outputs.iter().any(|(p, _)| p.parent() == Some(Path::new(OUTPUT_DIR))) {
+                if let Err(e) = std::fs::create_dir_all(OUTPUT_DIR) {
+                    fail_output(format!("create {OUTPUT_DIR}: {e}"));
+                }
+            }
+            let write_output = |&(out, draw): &(&PathBuf, bool)| -> Result<(), String> {
+                if draw {
+                    let res = if export_scene {
+                        scene.export_blueprint_svg_scene(out)
+                    } else {
+                        scene.export_blueprint_svg(out, None)
+                    };
+                    res.map_err(|e| format!("draw failed: {e}"))
+                } else if out.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) {
                     let res = if let Some(ref path) = camera_path {
                         camera::render(&scene, export_scene, path, out)
                     } else if export_scene {
@@ -670,25 +720,16 @@ fn main() {
                     } else {
                         scene.render_preview_view(out, None, render_size, &render_view)
                     };
-                    if let Err(e) = res {
-                        fail_output(format!("render failed: {e}"));
-                    }
+                    res.map_err(|e| format!("render failed: {e}"))
                 } else if export_scene {
-                    if let Err(e) = scene.export_scene_path(out) {
-                        fail_output(format!("scene export failed: {e}"));
-                    }
-                } else if let Err(e) = scene.export(out, None) {
-                    fail_output(format!("export failed: {e}"));
-                }
-            }
-            if let Some(ref svg) = draw_path {
-                let res = if export_scene {
-                    scene.export_blueprint_svg_scene(svg)
+                    scene.export_scene_path(out).map(|_| ()).map_err(|e| format!("scene export failed: {e}"))
                 } else {
-                    scene.export_blueprint_svg(svg, None)
-                };
-                if let Err(e) = res {
-                    fail_output(format!("draw failed: {e}"));
+                    scene.export(out, None).map(|_| ()).map_err(|e| format!("export failed: {e}"))
+                }
+            };
+            for result in par_map(&outputs, true, write_output) {
+                if let Err(msg) = result {
+                    fail_output(msg);
                 }
             }
             let lint_report = if critique {

@@ -1290,22 +1290,14 @@ fn issue_474_unsupported_mesh_exports_name_the_supported_route() {
 
     let mesh = make_box(2.0, 2.0, 2.0, 1);
 
-    for ext in ["fbx", "FBX", ".fbx"] {
+    for ext in ["gltf", "GLTF", ".gltf"] {
         let err = export_mesh_bytes(&mesh, ext).unwrap_err();
-        assert!(err.contains("unsupported export extension '.fbx'"), "{ext}: {err}");
-        for supported in [".glb", ".obj", ".stl", ".3mf", ".step", ".stp"] {
+        assert!(err.contains("unsupported export extension '.gltf'"), "{ext}: {err}");
+        for supported in [".glb", ".fbx", ".obj", ".stl", ".3mf", ".step", ".stp"] {
             assert!(err.contains(supported), "{ext}: missing {supported}: {err}");
         }
         assert!(err.contains("Closest supported format is .glb"), "{ext}: {err}");
-        assert!(
-            err.contains("Blender"),
-            "{ext}: an .fbx failure must name the .glb conversion route: {err}"
-        );
     }
-
-    // A sibling glTF spelling goes to the same binary container.
-    let err = export_mesh_bytes(&mesh, "gltf").unwrap_err();
-    assert!(err.contains("Closest supported format is .glb"), "{err}");
 
     // A single typo has a useful route. "stx" is equally close to STL and STP.
     for (ext, target) in [("stepp", ".step"), ("glx", ".glb"), ("ob", ".obj")] {
@@ -1318,15 +1310,14 @@ fn issue_474_unsupported_mesh_exports_name_the_supported_route() {
     }
 
     // Every supported format still writes, and extensions stay case-insensitive.
-    for ext in ["glb", "GLB", "obj", "Obj", "stl", "3mf", "step", "stp"] {
+    for ext in ["glb", "GLB", "fbx", "FBX", ".fbx", "obj", "Obj", "stl", "3mf", "step", "stp"] {
         let bytes = export_mesh_bytes(&mesh, ext).unwrap_or_else(|e| panic!("{ext}: {e}"));
         assert!(!bytes.is_empty(), "{ext}");
     }
 
-    let path = std::env::temp_dir().join(format!("sculta-474-mesh-{}.fbx", std::process::id()));
+    let path = std::env::temp_dir().join(format!("sculta-474-mesh-{}.gltf", std::process::id()));
     let err = export_mesh_with_unit(&mesh, &path, Unit::Meter).unwrap_err();
     assert!(err.contains("Closest supported format is .glb"), "{err}");
-    assert!(err.contains("Blender"), "{err}");
 }
 
 #[test]
@@ -1336,24 +1327,22 @@ fn issue_474_unsupported_scene_exports_name_the_supported_route() {
     let mut scene = Scene::new();
     scene.set_part("cube", make_box(2.0, 2.0, 2.0, 1)).unwrap();
 
-    for ext in ["fbx", "FBX", ".fbx"] {
+    for ext in ["gltf", "GLTF", ".gltf"] {
         let err = scene.export_scene_bytes(ext).unwrap_err().to_string();
-        assert!(err.contains("unsupported scene export extension '.fbx'"), "{ext}: {err}");
-        for supported in [".glb", ".obj", ".stl", ".3mf", ".step", ".stp", ".png", ".svg"] {
+        assert!(err.contains("unsupported scene export extension '.gltf'"), "{ext}: {err}");
+        for supported in [".glb", ".fbx", ".obj", ".stl", ".3mf", ".step", ".stp", ".png", ".svg"] {
             assert!(err.contains(supported), "{ext}: missing {supported}: {err}");
         }
         assert!(err.contains("Closest supported format is .glb"), "{ext}: {err}");
-        assert!(err.contains("Blender"), "{ext}: {err}");
     }
 
-    let path = std::env::temp_dir().join(format!("sculta-474-scene-{}.fbx", std::process::id()));
+    let path = std::env::temp_dir().join(format!("sculta-474-scene-{}.gltf", std::process::id()));
     let err = scene.export_scene_path(&path).unwrap_err().to_string();
-    assert!(err.contains("supported: .glb, .blend"), "{err}");
+    assert!(err.contains("supported: .glb, .fbx, .blend"), "{err}");
     assert!(err.contains("Closest supported format is .glb"), "{err}");
-    assert!(err.contains("Blender"), "{err}");
 
     // Every supported scene format still writes, and extensions stay case-insensitive.
-    for ext in ["glb", "GLB", "obj", "stl", "3mf", "step", "stp", "png", "svg"] {
+    for ext in ["glb", "GLB", "fbx", "FBX", "obj", "stl", "3mf", "step", "stp", "png", "svg"] {
         let bytes = scene.export_scene_bytes(ext).unwrap_or_else(|e| panic!("{ext}: {e}"));
         assert!(!bytes.is_empty(), "{ext}");
     }

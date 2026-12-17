@@ -21,8 +21,8 @@ const command = host<string, Action, boolean>({
       ...(native ? [] : [cli]), "eval", "--size", "192", "--view", "top", ...requests[op],
     ], { cwd, input: "a = box(1,2,3)\nb = box(1,1,1) | move(3,0,0)\n" });
     if (r.error) throw r.error;
-    const mesh = join(cwd, "part.glb");
-    const image = join(cwd, "part.png");
+    const mesh = join(cwd, "output", "part.glb");
+    const image = join(cwd, "output", "part.png");
     if (op === "empty") return r.status === 2 && !existsSync(mesh) && !existsSync(image);
     if (r.status !== 0 || !existsSync(mesh) || !existsSync(image)) return false;
     const glb = readFileSync(mesh);

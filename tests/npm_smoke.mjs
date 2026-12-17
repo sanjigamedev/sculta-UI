@@ -181,7 +181,7 @@ section(flange, 0.0)
   assert.throws(() => s.exportSceneBytes("blend"), (error) => {
     const [message, supported] = error.message.split("(supported: ");
     assert.match(message, /unsupported scene export extension '\.blend'/);
-    assert.equal(supported, ".glb, .obj, .stl, .3mf, .step, .stp, .png, .svg). Closest supported format is .glb.");
+    assert.equal(supported, ".glb, .fbx, .obj, .stl, .3mf, .step, .stp, .png, .svg). Closest supported format is .glb.");
     return true;
   });
   assert.ok(s.tx("rollback", "v1").includes("parts=1"));
@@ -370,6 +370,7 @@ section(flange, 0.0)
   const multiScene3mf = join(tmp, "multi-scene.3mf");
   const multiSceneStl = join(tmp, "multi-scene.stl");
   const multiSceneStep = join(tmp, "multi-scene.step");
+  const multiSceneFbx = join(tmp, "multi-scene.fbx");
   const multiSceneIsoPng = join(tmp, "multi-scene-iso.png");
   const multiSceneSvg = join(tmp, "multi-scene.svg");
   execFileSync(
@@ -382,21 +383,21 @@ section(flange, 0.0)
   assert.ok(statSync(multiSceneIsoPng).size > 500 && statSync(multiSceneSvg).size > 500);
   execFileSync(process.execPath, [
     cli, "eval", "--scene", "--out", multiSceneGlb, "-o", multiScene3mf,
-    "--out", `${multiSceneStl}, ${multiSceneStep}`,
+    "--out", `${multiSceneStl}, ${multiSceneStep}`, "-o", multiSceneFbx,
   ], { input: multiCode, encoding: "utf-8" });
-  for (const p of [multiSceneGlb, multiScene3mf, multiSceneStl, multiSceneStep]) {
+  for (const p of [multiSceneGlb, multiScene3mf, multiSceneStl, multiSceneStep, multiSceneFbx]) {
     assert.ok(statSync(p).size > 200, `CLI --scene export empty: ${p}`);
   }
   const preserved = join(tmp, "existing.GLB");
   writeFileSync(preserved, "previous export");
   for (const flags of [[], ["--scene"]]) {
-    for (const bad of ["unsupported.fbx", "no-extension"]) {
+    for (const bad of ["unsupported.gltf", "no-extension"]) {
       const path = join(tmp, bad);
       const result = spawnSync(process.execPath, [cli, "eval", ...flags, "--json", "-o", preserved, "-o", path], boxInput);
       assert.equal(result.status, 1);
       const { error } = JSON.parse(result.stdout);
       assert.ok(error.includes(path));
-      if (bad.endsWith(".fbx")) assert.match(error, /\.glb/);
+      if (bad.endsWith(".gltf")) assert.match(error, /\.glb/);
       assert.equal(readFileSync(preserved, "utf8"), "previous export");
       assert.equal(existsSync(path), false);
     }
@@ -1195,8 +1196,8 @@ section(flange, 0.0)
     assert.equal(relResps[i].result.isError, false, relResps[i].result.content[0].text);
   }
   assert.ok(relResps[3].result.content[0].text.includes("outside the allowed --root"), relResps[3].result.content[0].text);
-  assert.ok(existsSync(join(rootDir, "rel.glb")) && existsSync(join(rootDir, "rel-parts", "b.stl")));
-  assert.equal(existsSync(join(outsideDir, "rel.glb")), false);
+  assert.ok(existsSync(join(rootDir, "output", "rel.glb")) && existsSync(join(rootDir, "rel-parts", "b.stl")));
+  assert.equal(existsSync(join(outsideDir, "output")), false);
   assert.equal(existsSync(join(tmp, "rel-escape.glb")), false);
   assert.ok(existsSync(join(outsideDir, "rel.jsonl")), "the journal must stay in the launch folder");
   assert.equal(existsSync(join(rootDir, "rel.jsonl")), false);

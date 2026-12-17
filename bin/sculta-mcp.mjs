@@ -13,6 +13,7 @@ import { performance } from "node:perf_hooks";
 import { createInterface } from "node:readline";
 import { loadSculta } from "../lib/index.mjs";
 import { writeBlendFromGlbBytes } from "./blend-bridge.mjs";
+import { outputPath } from "./output-path.mjs";
 
 const VERSION = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf-8")
@@ -31,7 +32,7 @@ function buildToolsSchema(specPipe) {
           out: {
             type: "array",
             items: { type: "string" },
-            description: "Export/render paths (.png returns inline).",
+            description: "Export/render paths (.png returns inline). Bare names go to output/.",
           },
           part: { type: "string" },
           scene: { type: "boolean", description: "All parts." },
@@ -74,7 +75,7 @@ function buildToolsSchema(specPipe) {
     },
     {
       name: "export",
-      description: "Export .glb/.step/.3mf/.stl/.obj/.svg/.blend/.png (PNGs return inline).",
+      description: "Export .glb/.fbx/.step/.3mf/.stl/.obj/.svg/.blend/.png (PNGs return inline).",
       inputSchema: {
         type: "object",
         properties: {
@@ -202,7 +203,7 @@ function collectEvalOutPaths(args) {
   if (typeof args.out === "string") {
     const s = args.out.trim();
     if (!s) throw new Error("'out' path must be non-empty");
-    return [s];
+    return [outputPath(s)];
   }
   if (!Array.isArray(args.out)) {
     throw new Error("'out' must be a path string or array of path strings");
@@ -212,7 +213,7 @@ function collectEvalOutPaths(args) {
     if (typeof item !== "string" || !item.trim()) {
       throw new Error("every entry in 'out' must be a non-empty string");
     }
-    const s = item.trim();
+    const s = outputPath(item.trim());
     if (!out.includes(s)) out.push(s);
   }
   return out;
@@ -224,7 +225,7 @@ function collectExportPaths(args) {
     if (typeof args.path !== "string" || !args.path.trim()) {
       throw new Error("'path' must be a non-empty string");
     }
-    out.push(args.path.trim());
+    out.push(outputPath(args.path.trim()));
   }
   if (args?.paths !== undefined) {
     if (!Array.isArray(args.paths)) {
@@ -234,7 +235,7 @@ function collectExportPaths(args) {
       if (typeof item !== "string" || !item.trim()) {
         throw new Error("every entry in 'paths' must be a non-empty string");
       }
-      const s = item.trim();
+      const s = outputPath(item.trim());
       if (!out.includes(s)) out.push(s);
     }
   }
@@ -380,12 +381,15 @@ async function preloadLocalAssets(session, code) {
     const key = m[1].trim();
     if (!key || seen.has(key)) continue;
     seen.add(key);
-    assertInsideRoots(key, "load() path");
-    try {
-      const bytes = await readFile(key);
-      session.insertAsset(key, bytes);
-    } catch {
-      // Let Sculta's own load() report missing/invalid files cleanly
+    // `load("part.glb")` also finds the file that `out: ["part.glb"]` wrote.
+    for (const path of new Set([key, outputPath(key)])) {
+      assertInsideRoots(path, "load() path");
+      try {
+        session.insertAsset(key, await readFile(path));
+        break;
+      } catch {
+        // Let Sculta's own load() report missing/invalid files cleanly
+      }
     }
   }
 }

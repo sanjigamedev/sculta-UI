@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sculta viewer</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: light dark;
+    --ground: light-dark(#e4e6e3, #1d201f);
+    --panel: light-dark(#f4f5f2, #272b2a);
+    --line: light-dark(#cdd1cc, #3a403e);
+    --text: light-dark(#1f2523, #e7eae6);
+    --quiet: light-dark(#5b6561, #9ba5a0);
+    --accent: light-dark(#a8480f, #f0935a);
+    --picked: light-dark(#e6e2d6, #363531);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100dvh; display: grid; grid-template-columns: 264px minmax(0, 1fr); background: var(--ground); color: var(--text); font: 14px/1.45 system-ui, "Segoe UI", sans-serif; }
+  aside { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-right: 1px solid var(--line); }
+  h1 { margin: 0; padding: 16px 16px 2px; font-size: 16px; font-weight: 650; }
+  #folder { margin: 0; padding: 0 16px 12px; color: var(--quiet); font-size: 12px; overflow-wrap: anywhere; }
+  h2 { margin: 0; padding: 12px 16px 4px; font-size: 13px; font-weight: 600; color: var(--quiet); border-top: 1px solid var(--line); }
+  ul { list-style: none; margin: 0; padding: 0 8px 8px; overflow-y: auto; }
+  #files { flex: 1 1 50%; min-height: 80px; }
+  #parts { flex: 0 1 auto; max-height: 40%; }
+  button, label { font: inherit; color: inherit; }
+  #files button { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 6px 8px; border: 0; border-radius: 4px; background: none; text-align: left; cursor: pointer; }
+  #files button:hover { background: var(--ground); }
+  #files button[aria-current="true"] { background: var(--picked); font-weight: 600; }
+  #files span:first-child, #parts span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #files span:last-child { flex: none; color: var(--quiet); font-weight: 400; font-variant-numeric: tabular-nums; }
+  #parts label { display: flex; gap: 8px; align-items: center; padding: 3px 8px; cursor: pointer; }
+  input { accent-color: var(--accent); margin: 0; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .hint { padding: 4px 16px 12px; margin: 0; color: var(--quiet); }
+  main { position: relative; min-width: 0; min-height: 0; overflow: hidden; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+  #stage { position: relative; min-height: 0; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  #picture { position: absolute; inset: 0; width: 100%; height: 100%; padding: 24px; object-fit: contain; }
+  #message { position: absolute; inset: 0; display: grid; place-content: center; padding: 32px; text-align: center; pointer-events: none; }
+  #message p { margin: 0; max-width: 46ch; }
+  footer { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; background: var(--panel); border-top: 1px solid var(--line); }
+  #facts { flex: 1 1 260px; font-variant-numeric: tabular-nums; }
+  footer label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  footer button, footer a { padding: 4px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--ground); color: inherit; text-decoration: none; cursor: pointer; }
+  footer button:hover, footer a:hover { border-color: var(--accent); }
+  [hidden] { display: none !important; }
+  .drop #stage { outline: 3px solid var(--accent); outline-offset: -3px; }
+  @media (max-width: 720px) {
+    body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 34dvh) minmax(0, 1fr); }
+    aside { border-right: 0; border-bottom: 1px solid var(--line); }
+    #folder, #parts, #parts-title { display: none; }
+  }
+</style>
+</head>
+<body>
+<aside>
+  <h1>Sculta</h1>
+  <p id="folder"></p>
+  <h2 data-t="files"></h2>
+  <ul id="files"></ul>
+  <p class="hint" id="empty" data-t="empty" hidden></p>
+  <h2 id="parts-title" data-t="parts" hidden></h2>
+  <ul id="parts"></ul>
+</aside>
+<main>
+  <div id="stage">
+    <canvas id="view" tabindex="0"></canvas>
+    <img id="picture" alt="" hidden>
+    <div id="message" role="status"><p></p></div>
+  </div>
+  <footer>
+    <span id="facts"></span>
+    <label class="model"><input type="checkbox" id="grid" checked><span data-t="grid"></span></label>
+    <label class="model"><input type="checkbox" id="wire"><span data-t="wire"></span></label>
+    <button class="model" id="fit" type="button" data-t="fit"></button>
+    <a id="download" data-t="download" hidden></a>
+  </footer>
+</main>
+<script src="/viewer.js"></script>
+</body>
+</html>

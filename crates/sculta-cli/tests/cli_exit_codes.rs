@@ -301,9 +301,9 @@ fn preview_options_and_dash_prefixed_scripts() {
             "--", "-part.sculta",
         ]).output().unwrap();
         assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
-        let direct = std::fs::read(dir.join("direct.PNG")).unwrap();
+        let direct = std::fs::read(dir.join("output/direct.PNG")).unwrap();
         assert_eq!(&direct[16..20], &192u32.to_be_bytes());
-        assert_eq!(direct, std::fs::read(dir.join("reference.png")).unwrap());
+        assert_eq!(direct, std::fs::read(dir.join("output/reference.png")).unwrap());
     }
     std::fs::remove_dir_all(dir).unwrap();
 }

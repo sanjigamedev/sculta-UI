@@ -4,7 +4,7 @@
 //!   1. `eval`    — Execute transactional Sculta-Pipe code; returns compact state & spatial diff
 //!   2. `inspect` — Return scene invariants/tags or a domain topic spec without mutating state
 //!   3. `tx`      — Copy-on-write snapshot control (`checkpoint`, `rollback`, `undo`, `reset`)
-//!   4. `export`  — Export `.glb`, `.step`, `.3mf`, `.stl`, `.obj`, `.svg`, `.blend` (via Blender bridge), or 4-view `.png`
+//!   4. `export`  — Export `.glb`, `.fbx`, `.step`, `.3mf`, `.stl`, `.obj`, `.svg`, `.blend` (via Blender bridge), or 4-view `.png`
 
 use sculta_core::invariants::DisplayVolume;
 use sculta_core::{Scene, SceneError};
@@ -20,7 +20,7 @@ use std::time::Instant;
 /// Empty = unrestricted (previous behaviour).
 static ROOTS: OnceLock<Vec<PathBuf>> = OnceLock::new();
 
-use sculta_core::fs_roots::parse_roots_from;
+use sculta_core::fs_roots::{output_path, parse_roots_from};
 
 fn check_inside_roots(roots: &[PathBuf], p: &str, what: &str) -> Result<(), String> {
     sculta_core::fs_roots::check_inside_roots(roots, p, what).map_err(|e| format!("ERR: {e}"))
@@ -99,7 +99,7 @@ fn tools_schema() -> Value {
                 "properties": {
                     "code": { "type": "string" },
                     "strict": { "type": "boolean" },
-                    "out": { "type": "array", "items": { "type": "string" }, "description": "Export/render paths (.png returns inline)." },
+                    "out": { "type": "array", "items": { "type": "string" }, "description": "Export/render paths (.png returns inline). Bare names go to output/." },
                     "part": { "type": "string" },
                     "scene": { "type": "boolean", "description": "All parts." },
                     "size": { "type": "integer" },
@@ -138,7 +138,7 @@ fn tools_schema() -> Value {
         },
         {
             "name": "export",
-            "description": "Export .glb/.step/.3mf/.stl/.obj/.svg/.blend/.png (PNGs return inline).",
+            "description": "Export .glb/.fbx/.step/.3mf/.stl/.obj/.svg/.blend/.png (PNGs return inline).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -167,7 +167,7 @@ fn collect_eval_out_paths(args: &Value) -> Result<Vec<String>, String> {
         if trimmed.is_empty() {
             return Err("ERR: 'out' path must be non-empty".to_string());
         }
-        out.push(trimmed.to_string());
+        out.push(output_path(trimmed));
         return Ok(out);
     }
     let Some(arr) = val.as_array() else {
@@ -179,8 +179,9 @@ fn collect_eval_out_paths(args: &Value) -> Result<Vec<String>, String> {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .ok_or_else(|| "ERR: every entry in 'out' must be a non-empty string".to_string())?;
-        if !out.iter().any(|existing| existing == s) {
-            out.push(s.to_string());
+        let s = output_path(s);
+        if !out.contains(&s) {
+            out.push(s);
         }
     }
     Ok(out)
@@ -194,7 +195,7 @@ fn collect_export_paths(args: &Value) -> Result<Vec<String>, String> {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .ok_or_else(|| "ERR: 'path' must be a non-empty string".to_string())?;
-        out.push(s.to_string());
+        out.push(output_path(s));
     }
     if let Some(arr) = args.get("paths") {
         let items = arr
@@ -206,8 +207,9 @@ fn collect_export_paths(args: &Value) -> Result<Vec<String>, String> {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| "ERR: every entry in 'paths' must be a non-empty string".to_string())?;
-            if !out.iter().any(|existing| existing == s) {
-                out.push(s.to_string());
+            let s = output_path(s);
+            if !out.contains(&s) {
+                out.push(s);
             }
         }
     }

@@ -129,13 +129,13 @@ fn relative_paths_land_in_the_root_when_started_outside_it() {
         ],
     );
     assert!(!res[0].0, "{}", res[0].1);
-    assert!(res[0].1.contains("OK exported 'b.glb'"), "{}", res[0].1);
+    assert!(res[0].1.contains("OK exported 'output/b.glb'"), "{}", res[0].1);
     assert!(!res[1].0, "{}", res[1].1);
     assert!(!res[2].0, "load() of the file just written: {}", res[2].1);
     assert!(res[3].0 && res[3].1.contains("outside the allowed --root"), "{}", res[3].1);
-    assert!(root.join("b.glb").is_file());
+    assert!(root.join("output/b.glb").is_file());
     assert!(root.join("parts").join("b.stl").is_file());
-    assert!(!elsewhere.join("b.glb").exists());
+    assert!(!elsewhere.join("output").exists());
     assert!(!base.join("escape.glb").exists());
     // The journal is the operator's file, not the agent's: it stays where it was asked for.
     assert!(elsewhere.join("session.jsonl").is_file());
@@ -144,8 +144,8 @@ fn relative_paths_land_in_the_root_when_started_outside_it() {
     // Started inside a root, relative paths resolve against the working folder, as before.
     let res = call_in(&sub, &["--root", root_arg], &[("eval", r#"{"code":"b = box(1, 1, 1)","out":["c.glb"]}"#)]);
     assert!(!res[0].0, "{}", res[0].1);
-    assert!(sub.join("c.glb").is_file());
-    assert!(!root.join("c.glb").exists());
+    assert!(sub.join("output/c.glb").is_file());
+    assert!(!root.join("output/c.glb").exists());
 
     let _ = std::fs::remove_dir_all(&base);
 }

@@ -10,6 +10,19 @@ use std::path::{Component, Path, PathBuf};
 /// Environment variable naming the allowed roots, separated like `PATH`.
 pub const ROOT_ENV: &str = "SCULTA_MCP_ROOT";
 
+/// Folder that collects every output given as a bare file name.
+pub const OUTPUT_DIR: &str = "output";
+
+/// Where an output path is written: a bare file name (`part.glb`) goes into [`OUTPUT_DIR`], while
+/// a path that names a folder (`./part.glb`, `build/part.glb`, an absolute path) stays as given.
+pub fn output_path(path: &str) -> String {
+    if Path::new(path).parent().is_some_and(|dir| dir.as_os_str().is_empty()) {
+        format!("{OUTPUT_DIR}/{path}")
+    } else {
+        path.to_owned()
+    }
+}
+
 const MAX_SYMLINK_HOPS: usize = 40;
 
 /// Resolve symlinks (including dangling links) on the path and its ancestors, then collapse
@@ -196,6 +209,15 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn bare_names_go_to_the_output_folder() {
+        assert_eq!(output_path("part.glb"), "output/part.glb");
+        let absolute = std::env::temp_dir().join("part.glb");
+        for kept in ["./part.glb", "build/part.glb", "../part.glb", absolute.to_str().unwrap()] {
+            assert_eq!(output_path(kept), kept);
+        }
     }
 
     #[test]

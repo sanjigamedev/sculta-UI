@@ -18,7 +18,7 @@ const command = host<string, Action, boolean>({
     ], { cwd, encoding: "utf8", input: "a = box(1,2,3)\nb = box(1,1,1) | move(3,0,0)\n" });
     if (r.error) throw r.error;
     if (r.status !== 0) throw new Error(r.stderr || r.stdout);
-    const glb = readFileSync(join(cwd, "part.glb"));
+    const glb = readFileSync(join(cwd, "output", "part.glb"));
     const doc = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString());
     const count = doc.scenes[doc.scene].nodes.length;
     const warnings: string[] = JSON.parse(r.stdout).warnings ?? [];

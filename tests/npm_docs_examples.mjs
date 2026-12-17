@@ -49,7 +49,7 @@ try {
   // The CLI reads package.json. Check the compiled engine independently via its GLB stamp.
   const exported = sculta(pkgDir, ["eval", "--strict", "--out", "version.glb"], "a = box(1,1,1)");
   assert.equal(exported.code, 0, exported.out);
-  const glb = readFileSync(join(tmp, "version.glb"));
+  const glb = readFileSync(join(tmp, "output", "version.glb"));
   const { asset } = JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12)));
   assert.equal(asset.extras.sculta_version, pkgVersion, "stale packed WASM engine");
 

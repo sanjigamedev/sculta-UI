@@ -12,7 +12,7 @@ const command = host<string, Action, boolean>({
   act(cwd, { op, scene, comma, bad }) {
     const saved = join(cwd, "saved.STL");
     writeFileSync(saved, "previous export");
-    const outputs = comma ? ["-o", `saved.STL,new.glb,${bad}`] : ["-o", "saved.STL", "-o", "new.glb", "-o", bad];
+    const outputs = comma ? ["-o", `./saved.STL,./new.glb,./${bad}`] : ["-o", "./saved.STL", "-o", "./new.glb", "-o", `./${bad}`];
     const native = process.env.SCULTA_TEST_CLI;
     const r = spawnSync(native || "node", [
       ...(native ? [] : [cli]), op, "--json", ...(scene ? ["--scene"] : []), ...outputs,
@@ -22,7 +22,7 @@ const command = host<string, Action, boolean>({
     const { error } = JSON.parse(r.stdout);
     return readFileSync(saved, "utf8") === "previous export" && !existsSync(join(cwd, "new.glb"))
       && !existsSync(join(cwd, bad)) && error.includes(bad)
-      && (!bad.endsWith(".fbx") || error.includes("export .glb"));
+      && (!bad.endsWith(".gltf") || error.includes(".glb"));
   },
   close: cwd => rmSync(cwd, { recursive: true, force: true }),
 });
@@ -33,7 +33,7 @@ export default test<Action, undefined, { command: typeof command }>({
   maxSteps: 1,
   choices: () => (["eval", "lint"] as const).flatMap(op =>
     [true, false].flatMap(scene => [true, false].flatMap(comma =>
-      ["bad.fbx", "no-extension"].map(bad => choice<Action>({ op, scene, comma, bad }))))),
+      ["bad.gltf", "no-extension"].map(bad => choice<Action>({ op, scene, comma, bad }))))),
   act(w, a) { w.hosts.command.send(a); },
   reply(_w, _event, ok) { expect(ok, "preserve-batch-files").toEqual(true); },
 });

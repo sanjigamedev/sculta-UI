@@ -13,6 +13,8 @@ Sculta ships two command-line executables backed by the same `sculta-lang` and `
 | `lint` | Yes | Yes | Evaluate a script and run deterministic Layer A craftsmanship lint + pairwise assembly contact graph. |
 | `render` | Yes | Yes | Evaluate a script and render a software PNG preview (`--out preview.png` required; pass `--scene` for all parts). |
 | `draw` | Yes | Yes | Evaluate a script and generate a 3-view orthographic SVG blueprint (`--out blueprint.svg` required; pass `--scene` for all parts). |
+| `view` | Yes | No | Show exported files in a 3D viewer that runs in your browser. See [`view`](#view). |
+| `brief` | Yes | No | Ask 25 questions about a new model in the browser and print the answers. See [`brief`](#brief). |
 | `inspect` | Yes | No | Inspect invariants and features of a mesh file. |
 | `spec` | Yes | Yes | Print the compiled `Sculta-Pipe` or `Sculta-DSL` specification, a progressive `--topic` spec, or the `--gbnf` grammar. |
 | `mcp` | Separate binary (`sculta-mcp`) | Yes (`sculta mcp` / `sculta-mcp`) | Start the stdio JSON-RPC 2.0 MCP server. |
@@ -36,7 +38,7 @@ Run `sculta spec` for the language reference.
 | `--pivot <origin\|center\|base>` | `origin` | Yes | Yes | Default glTF node origin for every part (`.glb`/`.blend`): geometry is written relative to the pivot and the node is translated to it, so world placement is unchanged. `base` is the bottom centre engines expect. A script `pivot(...)` statement or `part \| pivot(...)` overrides it. Part pivots disable mesh deduplication. [Group origins](language-and-formats.md#group-origins-in-scene-glbs) are independent. |
 | `--smooth <deg>` | `35` | Yes | Yes | Auto-smooth angle for parts that never call `smooth()` / `flat()` (`0` = flat). A script `smooth(...)` / `flat()` statement overrides it. |
 | `--scene` | Disabled | Yes | Yes | Export/render/draw ALL named parts together (`.glb`/`.blend` nodes, multi-object `.obj`/`.3mf`, multi-solid `.step`, combined `.stl`, and full-scene `.png`/`.svg`). Without `--scene`, only the last-modified part exports (a stderr `NOTE:` warns when `parts > 1`). |
-| `--out`, `-o <path>` | None | Yes | Yes | Export mesh (`.glb`, `.obj`, `.stl`, `.3mf`, `.step`, `.blend` via Blender bridge). |
+| `--out`, `-o <path>` | None | Yes | Yes | Export mesh (`.glb`, `.fbx`, `.obj`, `.stl`, `.3mf`, `.step`, `.blend` via Blender bridge). Bare file names (`part.glb`) are written to `output/`; a path that names a folder (`./part.glb`, `build/part.glb`) is used as given. The same rule applies to `--render` and `--draw`. |
 | `--render <path.png>` | None | Yes | Yes | Render PNG preview alongside `eval`. |
 | `--view <view>` | `quad` | Yes | Yes | Camera view for `--render` / `render`: `quad`, `front`, `back`, `right`, `left`, `top`, `iso`. |
 | `--size <px>` | `512` | Yes | Yes | Output PNG dimension in pixels (`quad` renders 4-view preview at `size`). |
@@ -63,6 +65,20 @@ The default `quad` shows front, right, top and isometric views. When a projected
 
 - Native: `sculta draw [--dialect pipe|compact] [--unit m|cm|mm|um|in|ft] [--scene] --out blueprint.svg [file|-]`
 - WASM: `sculta draw [--dialect pipe|compact] [--unit m|cm|mm|um|in|ft] [--scene] --out blueprint.svg [file|-]`
+
+### `view`
+
+`sculta view [folder|file] [--port PORT] [--no-open]` opens a local web page that lists the files of `output/` (or of the given folder) and shows `.glb`, `.fbx`, `.obj`, `.stl`, `.3mf`, `.png` and `.svg`. It needs no other program and no internet connection. `.step` and `.blend` files are listed but cannot be shown.
+
+- Drag to turn, drag with the right button (or Shift) to move, scroll to zoom, double-click to fit the model.
+- A file that is exported again is reloaded on its own and the camera stays where it was.
+- Files from other folders can be dropped on the page.
+- The browser reads files in a worker thread and draws with WebGL2 on the GPU, only when something changes.
+- The server listens on `127.0.0.1` only. The default port is `7878`, or a free one if that is taken. Stop it with Ctrl+C.
+
+### `brief`
+
+`sculta brief [name] [--about TEXT] [--type character|weapon|item] [--port PORT] [--no-open]` opens a local form and waits. When the user sends it, the command saves `briefs/<name>/brief.md` and the reference pictures, writes the same text to `briefs/latest.md` and stdout, and exits with code `0`. An agent that runs it in the background is woken by that exit. Unanswered questions are marked with the recommended answer. The questions are in `crates/sculta-cli/src/brief/questions.js` and are compiled into the binary. The default port is `7879`.
 
 ### `spec`
 

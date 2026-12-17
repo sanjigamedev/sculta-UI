@@ -23,7 +23,7 @@ const command = host<string, Action, boolean>({
     if (r.error) throw r.error;
     const reply = JSON.parse(r.stdout);
     return r.status === 1 && reply.ok === false && reply.error.includes("Simulated Blender Python exception")
-      && !existsSync(join(cwd, "part.blend"));
+      && !existsSync(join(cwd, "output", "part.blend"));
   },
   close: cwd => rmSync(cwd, { recursive: true, force: true }),
 });

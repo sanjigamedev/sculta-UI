@@ -163,7 +163,7 @@ fn eval_sculta_scene(script: &str, roots: &[PathBuf]) -> Result<LoadedCadInput> 
     Ok(LoadedCadInput::Scene(scene))
 }
 
-/// Export a [`Scene`] to `.glb`, `.step`/`.stp`, `.3mf`, `.stl`, `.obj`, `.svg`, or `.png`.
+/// Export a [`Scene`] to `.glb`, `.fbx`, `.step`/`.stp`, `.3mf`, `.stl`, `.obj`, `.svg`, or `.png`.
 /// Returns the number of bytes written.
 pub fn export_scene_to_path(
     scene: &Scene,
@@ -185,9 +185,9 @@ pub fn export_scene_to_path(
             scene.export_blueprint_svg_scene(out)?;
             Ok(std::fs::metadata(out)?.len() as usize)
         }
-        "glb" | "step" | "stp" | "3mf" | "stl" | "obj" => Ok(scene.export_scene_path(out)?),
+        "glb" | "fbx" | "step" | "stp" | "3mf" | "stl" | "obj" => Ok(scene.export_scene_path(out)?),
         other => Err(CadError::Export(format!(
-            "unsupported export extension '.{other}' (supported: .glb, .step, .stp, .3mf, .stl, .obj, .svg, .png)"
+            "unsupported export extension '.{other}' (supported: .glb, .fbx, .step, .stp, .3mf, .stl, .obj, .svg, .png)"
         ))),
     }
 }

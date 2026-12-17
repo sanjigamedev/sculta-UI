@@ -267,14 +267,14 @@ fn normalize_f32_unit(n: [f32; 3], fallback: [f32; 3], yup: bool) -> [f32; 3] {
     }
 }
 
-struct PackedGlbPrim {
-    gid: usize,
-    positions: Vec<[f32; 3]>,
-    normals: Vec<[f32; 3]>,
-    uvs: Vec<[f32; 2]>,
+pub(crate) struct PackedGlbPrim {
+    pub(crate) gid: usize,
+    pub(crate) positions: Vec<[f32; 3]>,
+    pub(crate) normals: Vec<[f32; 3]>,
+    pub(crate) uvs: Vec<[f32; 2]>,
     tangents: Vec<[f32; 4]>,
-    colors: Vec<[u16; 4]>,
-    indices: Vec<u32>,
+    pub(crate) colors: Vec<[u16; 4]>,
+    pub(crate) indices: Vec<u32>,
     bmin: [f32; 3],
     bmax: [f32; 3],
 }
@@ -486,7 +486,7 @@ fn compute_group_tangents(
 /// Build per-material-group compacted, unconditionally welded triangle primitives with
 /// strictly unit-length normals for compact, engine-clean glTF 2.0 export.
 /// Positions are scaled by `scale` (`unit.meters_per_unit()`) to glTF metres.
-fn pack_glb_primitives(mesh: &PolyMesh, yup: bool, scale: f64) -> Vec<PackedGlbPrim> {
+pub(crate) fn pack_glb_primitives(mesh: &PolyMesh, yup: bool, scale: f64) -> Vec<PackedGlbPrim> {
     let pos_quant = 1e6 / scale.clamp(1e-12, 1.0);
     let conv = |p: Vec3| -> [f32; 3] {
         if yup {
@@ -1228,10 +1228,11 @@ pub(crate) fn write_grouped_scene_glb(
         proto_clusters[inst.proto_idx].push(ii);
     }
 
-    for (pi, arc_mesh) in prototypes.iter().enumerate() {
+    let faces: usize = prototypes.iter().map(|m| m.faces.len()).sum();
+    let packed_meshes = crate::par::par_map(&prototypes, faces > 2_000, |m| pack_glb_primitives(m, opts.yup, k));
+    for (pi, (arc_mesh, packed)) in prototypes.iter().zip(packed_meshes).enumerate() {
         let mesh = arc_mesh.as_ref();
         let has_mats = !mesh.materials.is_empty();
-        let packed = pack_glb_primitives(mesh, opts.yup, k);
         if packed.is_empty() {
             continue;
         }
@@ -2778,15 +2779,11 @@ pub fn write_step_with_unit(mesh: &PolyMesh, path: &Path, unit: Unit) -> Result<
 }
 
 /// Known unsupported export requests, mapped to the closest format this build can write.
-///
-/// `.fbx` is the common DCC and game-engine ask: the documented route is to write `.glb`
-/// and convert it in Blender or another DCC tool, so the error names that route.
 const EXPORT_ROUTES: &[(&str, &str)] = &[
     ("3ds", "glb"),
     ("amf", "3mf"),
     ("blend", "glb"),
     ("dae", "glb"),
-    ("fbx", "glb"),
     ("gltf", "glb"),
     ("off", "obj"),
     ("ply", "stl"),
@@ -2806,9 +2803,6 @@ pub(crate) fn unsupported_export_extension(kind: &str, ext: &str, supported: &[&
     let mut msg = format!("unsupported {kind} extension '.{ext}' (supported: .{list})");
     if let Some(closest) = closest_export_extension(&ext, supported) {
         msg.push_str(&format!(". Closest supported format is .{closest}."));
-        if ext == "fbx" {
-            msg.push_str(" For FBX, export .glb and convert it in Blender or another DCC tool.");
-        }
     }
     msg
 }
@@ -2836,7 +2830,7 @@ fn one_edit_apart(a: &str, b: &str) -> bool {
     }
 }
 
-/// Export by extension string (`glb`, `obj`, `stl`, `3mf`, `step`, `stp`) into memory bytes,
+/// Export by extension string (`glb`, `fbx`, `obj`, `stl`, `3mf`, `step`, `stp`) into memory bytes,
 /// treating model coordinates as metres.
 pub fn export_mesh_bytes(mesh: &PolyMesh, ext: &str) -> Result<Vec<u8>, String> {
     export_mesh_bytes_with_unit(mesh, ext, Unit::Meter)
@@ -2845,7 +2839,7 @@ pub fn export_mesh_bytes(mesh: &PolyMesh, ext: &str) -> Result<Vec<u8>, String> 
 /// Export by extension string into memory bytes for a model authored in `unit`.
 ///
 /// - `3mf` / `step` / `stp`: coordinates are kept in model units and the unit is declared in the file.
-/// - `glb`: glTF is defined in metres, so positions are scaled from `unit` to metres.
+/// - `glb` / `fbx`: written in metres, so positions are scaled from `unit` to metres.
 /// - `obj` / `stl`: no unit field exists; coordinates are written in model units (slicers read STL as mm).
 pub fn export_mesh_bytes_with_unit(
     mesh: &PolyMesh,
@@ -2854,6 +2848,7 @@ pub fn export_mesh_bytes_with_unit(
 ) -> Result<Vec<u8>, String> {
     match ext.trim_start_matches('.').to_lowercase().as_str() {
         "glb" => write_glb_bytes_with_unit(mesh, true, unit),
+        "fbx" => crate::export_fbx::write_fbx_bytes_with_unit(mesh, unit, "sculta_mesh"),
         "obj" => write_obj_bytes(mesh),
         "stl" => write_stl_binary_bytes(mesh),
         "3mf" => write_3mf_bytes_with_unit(mesh, unit),
@@ -2861,7 +2856,7 @@ pub fn export_mesh_bytes_with_unit(
         other => Err(unsupported_export_extension(
             "export",
             other,
-            &["glb", "obj", "stl", "3mf", "step", "stp"],
+            &["glb", "fbx", "obj", "stl", "3mf", "step", "stp"],
         )),
     }
 }
@@ -3036,13 +3031,13 @@ pub(crate) fn write_named_blend_with_unit(
 }
 
 const MESH_FILE_FORMATS: &[&str] = &[
-    "glb", "obj", "stl", "3mf", "step", "stp",
+    "glb", "fbx", "obj", "stl", "3mf", "step", "stp",
     #[cfg(not(target_arch = "wasm32"))]
     "blend",
 ];
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const SCENE_FILE_FORMATS: &[&str] = &[
-    "glb", "blend", "obj", "3mf", "stl", "step", "stp", "png", "svg",
+    "glb", "fbx", "blend", "obj", "3mf", "stl", "step", "stp", "png", "svg",
 ];
 
 /// Check a native mesh or scene file extension without opening the output path.
@@ -3061,13 +3056,13 @@ pub fn validate_export_path(path: &Path, scene: bool) -> Result<(), String> {
     }
 }
 
-/// Export by extension (.glb, .obj, .stl, .3mf, .step, .stp, and .blend on native),
+/// Export by extension (.glb, .fbx, .obj, .stl, .3mf, .step, .stp, and .blend on native),
 /// treating model coordinates as metres.
 pub fn export_mesh(mesh: &PolyMesh, path: &Path) -> Result<(), String> {
     export_mesh_with_unit(mesh, path, Unit::Meter)
 }
 
-/// Export by extension (.glb, .obj, .stl, .3mf, .step, .stp, and .blend on native)
+/// Export by extension (.glb, .fbx, .obj, .stl, .3mf, .step, .stp, and .blend on native)
 /// for a model authored in `unit` (see [`export_mesh_bytes_with_unit`] for per-format behaviour).
 pub fn export_mesh_with_unit(mesh: &PolyMesh, path: &Path, unit: Unit) -> Result<(), String> {
     export_mesh_with_name(mesh, path, unit, "sculta_mesh")
@@ -3086,6 +3081,8 @@ pub(crate) fn export_mesh_with_name(
         .unwrap_or_default();
     match ext.as_str() {
         "glb" => write_named_glb(mesh, path, true, unit, name),
+        "fbx" => std::fs::write(path, crate::export_fbx::write_fbx_bytes_with_unit(mesh, unit, name)?)
+            .map_err(|e| format!("create {}: {e}", path.display())),
         "obj" => write_obj(mesh, path),
         "stl" => write_stl_binary(mesh, path),
         "3mf" => write_3mf_with_unit(mesh, path, unit),

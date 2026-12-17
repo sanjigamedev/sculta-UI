@@ -45,6 +45,9 @@ pub enum SceneError {
     InvariantViolation { part: String, reason: String },
 }
 
+/// Scene-wide work on fewer faces than this finishes before helper threads would start.
+const PAR_MIN_FACES: usize = 2_000;
+
 #[derive(Debug)]
 struct CachedPart {
     mesh: Arc<PolyMesh>,
@@ -128,7 +131,7 @@ struct ContactMesh<'a> {
     source: &'a PolyMesh,
     transform: Option<Trs>,
     bounds: Aabb,
-    transformed: std::cell::OnceCell<PolyMesh>,
+    transformed: OnceLock<PolyMesh>,
 }
 
 impl ContactMesh<'_> {
@@ -435,6 +438,9 @@ impl Scene {
                 "filesystem import disabled in sandboxed mode; upload '{path_or_key}' in request assets"
             ));
         }
+        // `load("part.glb")` also finds the file that `out: ["part.glb"]` wrote.
+        let exported = crate::fs_roots::output_path(path_or_key);
+        let target = if !target.exists() && Path::new(&exported).is_file() { Path::new(&exported) } else { target };
         let extra_roots = self.fs_import_roots();
         if self.fs_import_root.is_none() && extra_roots.is_empty() {
             return Ok(target.to_owned());
@@ -879,6 +885,66 @@ impl Scene {
             .map_err(SceneError::OpFailed)
     }
 
+    /// Export the selected or last modified part as FBX, keeping its name, pivot and smoothing.
+    /// A scene with only instances is exported as a merged mesh.
+    pub fn export_part_fbx_bytes(&self, part: Option<&str>) -> Result<Vec<u8>, SceneError> {
+        self.require_unperturbed_session()?;
+        let merged;
+        let (name, mesh) = match part.or_else(|| self.last_part_name()) {
+            Some(name) => (name, self.get_part(name)?),
+            None => {
+                merged = Arc::new(self.merged_scene_mesh()?);
+                ("sculta_mesh", &merged)
+            }
+        };
+        let (mesh, pivot) = crate::export_opts::prepare_part(mesh, &self.export_settings);
+        let node = SceneExportNode {
+            name,
+            group: None,
+            mesh: &mesh,
+            trs: Trs::from_translation(pivot),
+        };
+        crate::export_fbx::write_scene_fbx(&[node], self.unit, false, &BTreeMap::new()).map_err(SceneError::OpFailed)
+    }
+
+    /// Export all named parts and instances as one binary FBX: a node per part, empties for
+    /// `group()` paths, and one shared mesh per instanced prototype.
+    pub fn export_scene_fbx_bytes(&self) -> Result<Vec<u8>, SceneError> {
+        self.require_unperturbed_session()?;
+        let prepared = self.prepared_parts();
+        let nodes = self.export_nodes(&prepared);
+        let (deduplicate, frames) = (self.may_share_meshes(), self.group_transforms());
+        crate::export_fbx::write_scene_fbx(&nodes, self.unit, deduplicate, &frames).map_err(SceneError::OpFailed)
+    }
+
+    /// Deduplication re-derives each node's transform from a shared prototype, which would move
+    /// the node origin off the pivot that was asked for, so a scene that uses pivots keeps one
+    /// mesh per part. Explicit `inst(...)` instances still share their prototype.
+    fn may_share_meshes(&self) -> bool {
+        self.export_settings.pivot == Pivot::Origin
+            && self.parts.values().all(|e| e.mesh.pivot.is_none() && e.mesh.decal_anchors().is_empty())
+    }
+
+    /// Each part relative to its pivot (its own, else the scene default), and where its node goes.
+    fn prepared_parts(&self) -> Vec<(Arc<PolyMesh>, Vec3)> {
+        self.parts
+            .values()
+            .map(|entry| crate::export_opts::prepare_part(&entry.mesh, &self.export_settings))
+            .collect()
+    }
+
+    /// Scene nodes for the result of [`Self::prepared_parts`], then the instances, which keep
+    /// their prototype's origin. World placement is unchanged.
+    fn export_nodes<'a>(&'a self, prepared: &'a [(Arc<PolyMesh>, Vec3)]) -> Vec<SceneExportNode<'a>> {
+        let parts = self.parts.keys().zip(prepared).map(|(name, (mesh, pivot))| SceneExportNode {
+            name,
+            group: self.part_group(name),
+            mesh,
+            trs: Trs::from_translation(*pivot),
+        });
+        parts.chain(self.placed_nodes().skip(self.parts.len())).collect()
+    }
+
     /// Export ALL named scene parts and lightweight instances as a hierarchical glTF 2.0 `.glb`
     /// with automatic O(V) structural/geometric deduplication.
     pub fn export_scene_glb_bytes(&self, yup: bool) -> Result<Vec<u8>, SceneError> {
@@ -896,46 +962,10 @@ impl Scene {
         opts: GlbSceneOptions,
     ) -> Result<Vec<u8>, SceneError> {
         self.require_unperturbed_session()?;
-        // Each part is written relative to its pivot (its own, else the scene default) and its node
-        // is moved there, so world placement is unchanged. Instances keep their prototype's origin.
-        let prepared: Vec<(Arc<PolyMesh>, crate::math::Vec3)> = self
-            .parts
-            .values()
-            .map(|entry| crate::export_opts::prepare_part(&entry.mesh, &self.export_settings))
-            .collect();
-        let mut nodes: Vec<SceneExportNode<'_>> = Vec::with_capacity(
-            self.parts.len() + self.instances.values().map(Vec::len).sum::<usize>(),
-        );
-        for (name, (mesh, pivot)) in self.parts.keys().zip(&prepared) {
-            nodes.push(SceneExportNode {
-                name: name.as_str(),
-                group: self.part_groups.get(name).map(String::as_str),
-                mesh,
-                trs: Trs::from_translation(*pivot),
-            });
-        }
-        for inst_list in self.instances.values() {
-            for inst in inst_list {
-                nodes.push(SceneExportNode {
-                    name: inst.name.as_str(),
-                    group: inst.group.as_deref(),
-                    mesh: &inst.mesh,
-                    trs: inst.trs,
-                });
-            }
-        }
-        // Deduplication re-derives each node's transform from a shared prototype, which would move
-        // the node origin off the pivot that was asked for, so a scene that uses pivots keeps one
-        // mesh per part. Explicit `inst(...)` instances still share their prototype.
+        let prepared = self.prepared_parts();
+        let nodes = self.export_nodes(&prepared);
         let mut opts = opts;
-        if self.export_settings.pivot != crate::mesh::Pivot::Origin
-            || self
-                .parts
-                .values()
-                .any(|e| e.mesh.pivot.is_some() || !e.mesh.decal_anchors().is_empty())
-        {
-            opts.deduplicate = false;
-        }
+        opts.deduplicate &= self.may_share_meshes();
         let glb = crate::export::write_grouped_scene_glb(&nodes, self.unit, opts, &self.group_transforms())
             .map_err(SceneError::OpFailed)?;
         let extras: Vec<(&str, serde_json::Value)> = self
@@ -1047,11 +1077,12 @@ impl Scene {
     }
 
     /// Export ALL named scene parts and lightweight instances to in-memory bytes by extension
-    /// (`glb`, `obj`, `stl`, `3mf`, `step`, `stp`, `png`, `svg`).
+    /// (`glb`, `fbx`, `obj`, `stl`, `3mf`, `step`, `stp`, `png`, `svg`).
     pub fn export_scene_bytes(&self, ext: &str) -> Result<Vec<u8>, SceneError> {
         self.require_unperturbed_session()?;
         match ext.trim_start_matches('.').to_lowercase().as_str() {
             "glb" => self.export_scene_glb_bytes(true),
+            "fbx" => self.export_scene_fbx_bytes(),
             "obj" => {
                 let meshes = self.collect_scene_meshes()?;
                 let refs: Vec<(&str, &PolyMesh)> = meshes
@@ -1090,14 +1121,14 @@ impl Scene {
                 crate::export::unsupported_export_extension(
                     "scene export",
                     other,
-                    &["glb", "obj", "stl", "3mf", "step", "stp", "png", "svg"],
+                    &["glb", "fbx", "obj", "stl", "3mf", "step", "stp", "png", "svg"],
                 ),
             )),
         }
     }
 
     /// Export all named scene parts as a multi-part scene file
-    /// (`.glb`, `.blend`, `.obj`, `.3mf`, `.stl`, `.step`, `.stp`, `.png`, `.svg`).
+    /// (`.glb`, `.fbx`, `.blend`, `.obj`, `.3mf`, `.stl`, `.step`, `.stp`, `.png`, `.svg`).
     #[cfg(not(target_arch = "wasm32"))]
     pub fn export_scene_path(&self, path: &Path) -> Result<usize, SceneError> {
         self.require_unperturbed_session()?;
@@ -1114,7 +1145,7 @@ impl Scene {
                 let len = std::fs::metadata(path).map(|m| m.len() as usize).unwrap_or(0);
                 Ok(len)
             }
-            "glb" | "obj" | "3mf" | "stl" | "step" | "stp" | "png" | "svg" => {
+            "glb" | "fbx" | "obj" | "3mf" | "stl" | "step" | "stp" | "png" | "svg" => {
                 let bytes = self.export_scene_bytes(&ext)?;
                 std::fs::write(path, &bytes).map_err(|e| SceneError::OpFailed(e.to_string()))?;
                 Ok(bytes.len())
@@ -2257,6 +2288,10 @@ impl Scene {
                 let bytes = self.export_part_glb_bytes(Some(p))?;
                 std::fs::write(path, bytes)
                     .map_err(|e| SceneError::OpFailed(format!("create {}: {e}", path.display())))?;
+            } else if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("fbx")) {
+                let bytes = self.export_part_fbx_bytes(Some(p))?;
+                std::fs::write(path, bytes)
+                    .map_err(|e| SceneError::OpFailed(format!("create {}: {e}", path.display())))?;
             } else {
                 export_mesh_with_options_named(&entry.mesh, path, &self.glb_options(true), p)
                     .map_err(SceneError::OpFailed)?;
@@ -2267,6 +2302,23 @@ impl Scene {
         export_mesh_with_options(&mesh, path, &self.glb_options(true))
             .map_err(SceneError::OpFailed)?;
         Ok(MeshInvariants::compute(&mesh))
+    }
+
+    /// Fill the cached overlap and self-intersection checks of every part on all free CPU threads.
+    fn run_solid_checks(&self) {
+        let pending: Vec<&Arc<CachedPart>> = self
+            .parts
+            .values()
+            .filter(|e| e.overlap.get().is_none() || e.self_ix.get().is_none())
+            .collect();
+        let faces: usize = pending.iter().map(|e| e.mesh.faces.len()).sum();
+        if pending.len() > 1 && faces > PAR_MIN_FACES {
+            crate::par::par_map(&pending, true, |e| {
+                if e.overlap_check() != OverlapCheck::Overlap {
+                    e.self_ix_check();
+                }
+            });
+        }
     }
 
     /// Build a compact (~80-150 token) spatial & topological observation of the scene.
@@ -2280,6 +2332,7 @@ impl Scene {
         if self.boolean_approximate && !warnings.iter().any(|w| w.contains(BOOLEAN_APPROXIMATE_CODE)) {
             warnings.push(format!("{BOOLEAN_APPROXIMATE_CODE}: scene history includes a Boolean with a shifted tool. Individual affected parts are unknown."));
         }
+        self.run_solid_checks();
         let mut lines = vec![String::new()];
 
         let mut all_manifold = true;
@@ -2726,16 +2779,19 @@ impl Scene {
                 .then_with(|| entries[j1].name.cmp(entries[j2].name))
         });
 
-        let mut contacts = Vec::new();
-        for (ia, ib) in candidate_pairs {
-            let a = &entries[ia];
-            let b = &entries[ib];
-            let (kind, dist) = classify_contact(
-                a.mesh(),
-                b.mesh(),
+        let faces: usize = entries.iter().map(|e| e.source.faces.len()).sum();
+        let distances = crate::par::par_map(&candidate_pairs, faces > PAR_MIN_FACES, |&(ia, ib)| {
+            classify_contact(
+                entries[ia].mesh(),
+                entries[ib].mesh(),
                 opts.grazing_ratio,
                 opts.contact_tolerance,
-            );
+            )
+        });
+        let mut contacts = Vec::new();
+        for ((ia, ib), (kind, dist)) in candidate_pairs.into_iter().zip(distances) {
+            let a = &entries[ia];
+            let b = &entries[ib];
             if kind != ContactKind::Disjoint || opts.report_disjoint {
                 contacts.push(PartContact {
                     a: a.name.into(),

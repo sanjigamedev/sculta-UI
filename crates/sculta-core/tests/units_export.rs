@@ -104,24 +104,42 @@ fn default_exports_stay_metres() {
 }
 
 #[test]
-fn an_fbx_export_names_the_glb_route() {
+fn fbx_is_written_in_metres_from_every_export_call() {
     let m = slab();
     let mut scene = Scene::new();
+    scene.unit = Unit::Millimeter;
     scene.set_part("slab", slab()).expect("the slab is a valid part");
-    let path = std::env::temp_dir().join(format!("sculta_fbx_route_{}.FBX", std::process::id()));
-    let errors = [
-        export_mesh_bytes(&m, "fbx").err(),
-        sculta_core::export::export_mesh(&m, &path).err(),
-        scene.export_scene_bytes("fbx").err().map(|e| e.to_string()),
-        scene.export_scene_path(&path).err().map(|e| e.to_string()),
-    ];
-    assert!(!path.exists(), "no file is written for an unsupported extension");
-    for (site, e) in errors.into_iter().enumerate() {
-        let e = e.unwrap_or_else(|| panic!("export site {site} accepted .fbx"));
-        assert!(e.contains("(supported: .glb") && e.contains("export .glb and convert it in Blender"), "site {site}: {e}");
+    let path = std::env::temp_dir().join(format!("sculta_fbx_{}.FBX", std::process::id()));
+    scene.export_scene_path(&path).expect("export to a path");
+    let scene_file = std::fs::read(&path).expect("read the export");
+    std::fs::remove_file(&path).expect("remove the export");
+    let mesh = export_mesh_bytes_with_unit(&m, "fbx", Unit::Millimeter).expect("mesh bytes");
+    let scene_bytes = scene.export_scene_bytes("fbx").expect("scene bytes");
+    assert_eq!(scene_file, scene_bytes, "the file and the bytes are the same export");
+    let size = m.aabb().size();
+    for fbx in [&mesh, &scene_bytes] {
+        assert!(fbx.starts_with(b"Kaydara FBX Binary  \0"));
+        // `Vertices` holds one uncompressed array of f64: type, count, encoding, byte length.
+        let at = fbx.windows(8).position(|w| w == b"Vertices").expect("vertices") + 8;
+        assert_eq!(fbx[at], b'd');
+        let u32_at = |i: usize| u32::from_le_bytes(fbx[i..i + 4].try_into().expect("4 bytes")) as usize;
+        let (count, encoding) = (u32_at(at + 1), u32_at(at + 5));
+        assert_eq!(encoding, 0);
+        let values: Vec<f64> = fbx[at + 13..at + 13 + count * 8]
+            .chunks_exact(8)
+            .map(|b| f64::from_le_bytes(b.try_into().expect("8 bytes")))
+            .collect();
+        let extent = |axis: usize| {
+            let on_axis = || values.iter().skip(axis).step_by(3).copied();
+            on_axis().fold(f64::MIN, f64::max) - on_axis().fold(f64::MAX, f64::min)
+        };
+        // Sculta is Z-up and FBX is written Y-up.
+        for (axis, expected) in [(0, size.x), (1, size.z), (2, size.y)] {
+            assert!((extent(axis) - expected * 1e-3).abs() < 1e-7, "axis {axis}: {} for {expected} mm", extent(axis));
+        }
     }
     let e = export_mesh_bytes(&m, "dae").err().unwrap_or_default();
-    assert!(e.contains("(supported: .glb") && !e.contains("Blender"), "other extensions keep the plain list: {e}");
+    assert!(e.contains("(supported: .glb, .fbx"), "{e}");
 }
 
 fn glb_json(glb: &[u8]) -> serde_json::Value {

@@ -177,7 +177,20 @@ Import and export support are tracked separately below for core Sculta (`sculta`
 | PNG preview | `.png` | No | Yes (`--render`, `sculta render`) | Scale-invariant framed view | Pure-Rust software rasterizer (4-view `quad` default; single views `front\|back\|right\|left\|top\|iso`); supports `--scene` / `scene: true`. |
 | SVG blueprint | `.svg` | No | Yes (`--draw`, `sculta draw`) | Dimensioned in model units | 3-view orthographic engineering drawing; supports `--scene` / `scene: true`. |
 | Blender scene | `.blend` | No | Yes (CLI & MCP via local Blender bridge) | Scaled to meters via `.glb` bridge | Export-only: invokes a local Blender executable (`BLENDER_BIN` or `blender` on `PATH`) to import Sculta's `.glb` and save `.blend`; Sculta does not read existing `.blend` files. |
-| Autodesk FBX | `.fbx` | No | No | — | Not supported directly; convert to or from `.glb` in Blender or your DCC tool. |
+| Autodesk FBX | `.fbx` | No | Yes (`--out`, `--scene`) | Scaled to meters, which Unity imports at scale 1 | Binary FBX 7.4 with Y up, written without the Autodesk SDK or Blender. Keeps part names, groups, pivots, shared instance meshes, normals, UVs, vertex colors, base colors, transparency and embedded textures. See [Unity](#import-fbx-into-unity). |
+
+### Import FBX into Unity
+
+```bash
+sculta eval --scene --out robot.fbx robot.sculta
+```
+
+Copy `output/robot.fbx` into the project's `Assets` folder. Sizes, orientation, names and colors need no import changes. Two things do:
+
+- **Textures:** Select the model, open **Materials**, choose **Extract Textures** and pick the folder that holds the FBX.
+- **Metallic:** The Standard material importer reads smoothness but not metallic from FBX. Set it on the extracted material. Transmission has no FBX field either, so glass arrives as a transparent material.
+
+Set **Color Space** to Linear in the Player settings to get the colors that Sculta shows.
 
 ### What survives a `.glb` import → export round trip
 

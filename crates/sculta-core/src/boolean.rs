@@ -1448,8 +1448,33 @@ fn split_tri_arrangement(
     true
 }
 
-#[expect(clippy::too_many_arguments, reason = "one side of the split stage, run on two threads")]
+/// Below this many triangles one chunk is cheaper than handing work to other threads.
+const CSG_CHUNK_TRIS: usize = 512;
+
+/// Cut and classify one operand against the other. Triangles are independent, so large inputs run
+/// in chunks on all free CPU threads. The output keeps the input order and is the same either way.
+#[expect(clippy::too_many_arguments, reason = "same inputs as process_csg_chunk")]
 fn process_csg_side(
+    src_tris: &[Tri],
+    src_meta: &[TriMeta],
+    other_tris: &[Tri],
+    other_bvh: &TriBvh,
+    op: BoolOp,
+    is_a: bool,
+    split_len: f64,
+    fz: &Frozen,
+    arrangement: bool,
+) -> Vec<OutTri> {
+    let run = |tris, meta| process_csg_chunk(tris, meta, other_tris, other_bvh, op, is_a, split_len, fz, arrangement);
+    if src_tris.len() < 4 * CSG_CHUNK_TRIS {
+        return run(src_tris, src_meta);
+    }
+    let chunks: Vec<_> = src_tris.chunks(CSG_CHUNK_TRIS).zip(src_meta.chunks(CSG_CHUNK_TRIS)).collect();
+    crate::par::par_map(&chunks, true, |&(tris, meta)| run(tris, meta)).into_iter().flatten().collect()
+}
+
+#[expect(clippy::too_many_arguments, reason = "one side of the split stage, run on several threads")]
+fn process_csg_chunk(
     src_tris: &[Tri],
     src_meta: &[TriMeta],
     other_tris: &[Tri],
